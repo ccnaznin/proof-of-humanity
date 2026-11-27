@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Primus | zk-Sybil Defense Gateway</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/5.7.2/ethers.umd.min.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=SF+Mono:wght@400;600&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['SF Mono', 'ui-monospace', 'monospace'],
+                    },
+                    colors: {
+                        primus: { 50: '#fff7ed', 100: '#ffedd5', 500: '#f97316', 600: '#ea580c' }, // Orange brand
+                        corporate: { 800: '#1e1b4b', 900: '#312e81' } // Indigo darks
+                    },
+                    boxShadow: {
+                        'soft': '0 4px 20px -2px rgba(0, 0, 0, 0.05), 0 0 3px rgba(0,0,0,0.02)',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { background-color: #f8fafc; color: #334155; }
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: #f1f5f9; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+        
+        .wizard-card { transition: all 0.4s ease-in-out; }
+        .hidden-stage { display: none !important; }
+        
+        /* Stepper Styles */
+        .step-line { transition: background-color 0.3s; }
+        .step-circle { transition: all 0.3s; }
+        .active-step .step-circle { background-color: #f97316; border-color: #f97316; color: white; box-shadow: 0 0 0 4px #ffedd5; }
+        .completed-step .step-circle { background-color: #1e1b4b; border-color: #1e1b4b; color: white; }
+        .pending-step .step-circle { background-color: #fff; border-color: #cbd5e1; color: #94a3b8; }
+        
+        /* Toggles */
+        .toggle-switch {
+            width: 44px; height: 24px; background-color: #cbd5e1; border-radius: 9999px; position: relative; cursor: pointer; transition: background-color 0.2s;
+        }
+        .toggle-switch::after {
+            content: ''; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; background-color: white; border-radius: 50%; transition: transform 0.2s; box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+        }
+        .toggle-switch.active { background-color: #10b981; }
+        .toggle-switch.active::after { transform: translateX(20px); }
+
+        .blurred-text { filter: blur(4px); user-select: none; color: #94a3b8; }
+        
+        /* Badge Animation */
+        @keyframes popIn {
+            0% { transform: scale(0.9); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .badge-anim { animation: popIn 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+    </style>
+</head>
+<body class="flex flex-col min-h-screen antialiased selection:bg-primus-100 selection:text-primus-600">
+
+    <!-- Header (Minimalist & Corporate) -->
+    <header class="h-16 bg-white border-b border-slate-200 flex items-center px-8 z-10 sticky top-0">
+        <div class="flex items-center gap-3">
+            <div class="w-8 h-8 rounded-lg bg-primus-500 flex items-center justify-center font-bold text-white shadow-sm">P</div>
+            <div class="font-semibold text-corporate-900 tracking-tight text-lg">Primus <span class="text-slate-400 font-normal">|</span> Identity Gateway</div>
+        </div>
+        <div class="ml-auto flex items-center gap-4">
+            <div class="hidden md:flex items-center gap-2 text-xs font-medium text-slate-500 bg-slate-100 px-3 py-1.5 rounded-md">
+                <span class="w-2 h-2 rounded-full bg-emerald-500"></span> Base Mainnet
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content Area (Wizard) -->
+    <main class="flex-1 flex flex-col items-center justify-center p-4 md:p-8">
+        
+        <div class="w-full max-w-3xl bg-white rounded-2xl shadow-soft border border-slate-200 overflow-hidden flex flex-col wizard-card">
+            
+            <!-- Stepper Header -->
+            <div class="bg-slate-50 border-b border-slate-100 px-8 py-6">
+                <div class="flex items-center justify-between relative">
+                    <div class="absolute left-0 top-1/2 -translate-y-1/2 w-full h-0.5 bg-slate-200 z-0"></div>
+                    <div class="absolute left-0 top-1/2 -translate-y-1/2 h-0.5 bg-corporate-900 z-0 step-line transition-all duration-500" id="progress-line" style="width: 0%;"></div>
+                    
+                    <!-- Steps -->
+                    <div class="relative z-10 flex flex-col items-center gap-2 active-step" id="step-1">
+                        <div class="w-8 h-8 rounded-full border-2 flex items-center justify-center text-sm font-semibold step-circle">1</div>
+                        <span class="text-[10px] uppercase tracking-wider font-semibold text-slate-700">Source</span>
+                    </div>
+                    <div class="relative z-10 flex flex-col items-center gap-2 pending-step" id="step-2">
+                        <div class="w-8 h-8 rounded-full border-2 flex items-center justify-center text-sm font-semibold step-circle">2</div>
+                        <span class="text-[10px] uppercase tracking-wider font-semibold text-slate-500">Privacy</span>
+                    </div>
+                    <div class="relative z-10 flex flex-col items-center gap-2 pending-step" id="step-3">
+                        <div class="w-8 h-8 rounded-full border-2 flex items-center justify-center text-sm font-semibold step-circle">3</div>
+                        <span class="text-[10px] uppercase tracking-wider font-semibold text-slate-500">Attest</span>
+                    </div>
+                    <div class="relative z-10 flex flex-col items-center gap-2 pending-step" id="step-4">
+                        <div class="w-8 h-8 rounded-full border-2 flex items-center justify-center text-sm font-semibold step-circle">4</div>
+                        <span class="text-[10px] uppercase tracking-wider font-semibold text-slate-500">Mint SBT</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- STAGE 1: GitHub Connection -->
+            <div id="stage-1" class="p-8 md:p-12 stage-container">
+                <div class="text-center mb-8">
+                    <h2 class="text-2xl font-bold text-corporate-900 mb-2">Connect Developer Identity</h2>
+                    <p class="text-slate-500 text-sm">Establish a secure MPC-TLS connection to GitHub to prove your humanity and developer activity without utilizing centralized OAuth proxies.</p>
+                </div>
+
+                <div class="border border-slate-200 rounded-xl bg-white shadow-sm overflow-hidden mx-auto max-w-md">
+                    <div class="bg-slate-50 border-b border-slate-100 p-4 flex items-center gap-3">
+                        <svg class="w-6 h-6 text-slate-800" fill="currentColor" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.531 1.032 1.531 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z" clip-rule="evenodd"></path></svg>
+                        <span class="font-semibold text-slate-800">GitHub Authentication</span>
+                    </div>
+                    <div class="p-6">
+                        <div class="flex items-center gap-4 mb-6">
+                            <div class="w-12 h-12 bg-slate-200 rounded-full flex items-center justify-center text-slate-500 font-bold text-xl">C</div>
+                            <div>
+                                <div class="font-bold text-slate-800">ccnznin_dev</div>
+                                <div class="text-xs text-slate-500">Total Commits (2026): <span class="font-bold text-emerald-600">142</span></div>
+                            </div>
+                        </div>
+                        <p class="text-xs text-slate-500 mb-6 border-l-2 border-primus-500 pl-3">By continuing, Primus will generate local session keys to intercept your profile payload over a secure TLS channel.</p>
+                        <button onclick="nextStage(2)" class="w-full py-3 bg-corporate-900 hover:bg-corporate-800 text-white font-medium rounded-lg transition-colors flex items-center justify-center gap-2 shadow-sm">
+                            Initialize MPC-TLS Handshake
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"></path></svg>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- STAGE 2: Local Blinding -->
+            <div id="stage-2" class="p-8 md:p-12 stage-container hidden-stage">
+                <div class="text-center mb-8">
+                    <h2 class="text-2xl font-bold text-corporate-900 mb-2">Local Data Blinding</h2>
+                    <p class="text-slate-500 text-sm">Mask your Personally Identifiable Information (PII) client-side. The ZK Attestor network only requires proof of your commit volume, not your identity.</p>
+                </div>
+
+                <div class="grid md:grid-cols-2 gap-8">
+                    <!-- Raw Data Panel -->
+                    <div class="border border-slate-200 rounded-xl bg-white shadow-sm overflow-hidden flex flex-col">
+                        <div class="bg-slate-50 border-b border-slate-100 p-3 text-xs font-mono font-semibold text-slate-500 flex justify-between">
+                            <span>intercepted_payload.json</span>
+                            <span class="text-primus-500">Local Environment</span>
+                        </div>
+                        <div class="p-5 font-mono text-[11px] text-slate-700 bg-slate-50 flex-1">
+                            {<br>
+                            &nbsp;&nbsp;"host": "api.github.com",<br>
+                            &nbsp;&nbsp;"user_data": {<br>
+                            &nbsp;&nbsp;&nbsp;&nbsp;"username": <span id="json-user" class="text-blue-600">"ccnznin_dev"</span>,<br>
+                            &nbsp;&nbsp;&nbsp;&nbsp;"email": <span id="json-email" class="text-blue-600">"dev@ccnznin.xyz"</span>,<br>
+                            &nbsp;&nbsp;&nbsp;&nbsp;"commits_ytd": <span class="text-emerald-600 font-bold">142</span><br>
+                            &nbsp;&nbsp;}<br>
+                            }
+                        </div>
+                    </div>
+
+                    <!-- Privacy Controls -->
+                    <div class="flex flex-col justify-center gap-4">
+                        <div class="p-4 border border-slate-200 rounded-lg flex items-center justify-between bg-white">
+                            <div>
+                                <div class="font-semibold text-sm text-slate-800">Blind Username</div>
+                                <div class="text-[10px] text-slate-500">Mask GitHub handle from Attestors</div>
+                            </div>
+                            <div class="toggle-switch" id="toggle-user" onclick="toggleBlind('user')"></div>
+                        </div>
+
+                        <div class="p-4 border border-slate-200 rounded-lg flex items-center justify-between bg-white">
+                            <div>
+                                <div class="font-semibold text-sm text-slate-800">Blind Email</div>
+                                <div class="text-[10px] text-slate-500">Mask contact information</div>
+                            </div>
+                            <div class="toggle-switch" id="toggle-email" onclick="toggleBlind('email')"></div>
+                        </div>
+
+                        <div id="blinding-warning" class="text-xs text-rose-500 bg-rose-50 p-3 rounded-lg border border-rose-100 flex items-start gap-2">
+                            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
+                            Required: Blind all PII fields before transmitting to the decentralized network.
+                        </div>
+
+                        <button id="btn-attest" disabled onclick="nextStage(3)" class="mt-4 w-full py-3 bg-slate-200 text-slate-400 font-medium rounded-lg transition-colors flex items-center justify-center gap-2 cursor-not-allowed">
+                            Generate ZK Proof
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- STAGE 3: Attestation -->
+            <div id="stage-3" class="p-8 md:p-12 stage-container hidden-stage flex flex-col items-center">
+                <div class="text-center mb-6">
+                    <h2 class="text-2xl font-bold text-corporate-900 mb-2">Decentralized ZK Attestation</h2>
+                    <p class="text-slate-500 text-sm">Primus nodes are validating the GitHub TLS signature on the blinded payload.</p>
+                </div>
+
+                <div class="w-full max-w-lg bg-[#0f172a] rounded-xl shadow-lg border border-slate-700 overflow-hidden flex flex-col h-64">
+                    <div class="bg-[#1e293b] px-4 py-2 border-b border-slate-700 flex items-center gap-2">
+                        <div class="w-3 h-3 rounded-full bg-rose-500"></div>
+                        <div class="w-3 h-3 rounded-full bg-amber-500"></div>
+                        <div class="w-3 h-3 rounded-full bg-emerald-500"></div>
+                        <span class="ml-2 text-xs font-mono text-slate-400">primus_node_runner</span>
+                    </div>
+                    <div class="p-4 font-mono text-xs text-slate-300 flex-1 overflow-y-auto" id="terminal-output">
+                        <!-- Logs inject here -->
+                    </div>
+                </div>
+
+                <button id="btn-to-mint" onclick="nextStage(4)" class="mt-8 px-8 py-3 bg-primus-500 hover:bg-primus-600 text-white font-medium rounded-lg transition-all shadow-md flex items-center gap-2 opacity-0 pointer-events-none translate-y-4 duration-500">
+                    Proceed to Smart Contract 
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
+                </button>
+            </div>
+
+            <!-- STAGE 4: Onchain Minting -->
+            <div id="stage-4" class="p-8 md:p-12 stage-container hidden-stage">
+                <div class="text-center mb-8">
+                    <h2 class="text-2xl font-bold text-corporate-900 mb-2">Mint Humanity Badge</h2>
+                    <p class="text-slate-500 text-sm max-w-lg mx-auto">The ZK Proof is ready. Submit it to the Base Mainnet registry contract to cryptographically prove you are a legitimate human developer, blocking Sybil bots forever.</p>
+                </div>
+
+                <div class="grid md:grid-cols-2 gap-8 items-center">
+                    
+                    <!-- Contract Action Area -->
+                    <div class="flex flex-col gap-4">
+                        <div class="bg-slate-50 p-4 rounded-xl border border-slate-200">
+                            <div class="text-xs text-slate-500 uppercase font-semibold mb-1">Target Contract (Base)</div>
+                            <div class="font-mono text-sm text-corporate-900 break-all">0x597B0ec5c96dba1A34808B7f22599963493dBc9D</div>
+                        </div>
+
+                        <div class="bg-slate-50 p-4 rounded-xl border border-slate-200">
+                            <div class="text-xs text-slate-500 uppercase font-semibold mb-1">Payload Predicate</div>
+                            <div class="font-mono text-sm text-emerald-600">githubCommits >= 100</div>
+                        </div>
+
+                        <div class="mt-4 flex flex-col gap-3">
+                            <button onclick="runSimulation()" class="w-full py-3 bg-white hover:bg-slate-50 text-corporate-900 font-medium rounded-lg border border-corporate-200 transition-colors">
+                                Run Off-chain Simulation
+                            </button>
+                            <button id="btn-web3" onclick="mintSBT()" class="w-full py-3 bg-primus-500 hover:bg-primus-600 text-white font-medium rounded-lg shadow-md transition-colors flex items-center justify-center gap-2">
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+                                Connect Wallet & Mint
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Visual Representation / Success State -->
+                    <div class="h-full min-h-[300px] flex items-center justify-center bg-slate-50 rounded-xl border border-slate-200 relative overflow-hidden">
+                        
+                        <!-- Initial Empty State -->
+                        <div id="badge-placeholder" class="text-center p-6 text-slate-400">
+                            <svg class="w-16 h-16 mx-auto mb-3 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"></path></svg>
+                            <p class="text-sm font-medium">Awaiting Onchain Verification</p>
+                        </div>
+
+                        <!-- Success Badge (Hidden Initially) -->
+                        <div id="success-badge" class="absolute inset-0 bg-white flex flex-col items-center justify-center p-6 opacity-0 pointer-events-none transition-opacity duration-500 badge-anim">
+                            <div class="w-20 h-20 bg-emerald-100 rounded-full flex items-center justify-center mb-4">
+                                <svg class="w-10 h-10 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
+                            </div>
+                            <h3 class="text-xl font-bold text-corporate-900 mb-1">Humanity Verified</h3>
+                            <p class="text-xs text-slate-500 mb-4 text-center">Soulbound Token minted to your wallet. You are now protected against Sybil protocols.</p>
+                            
+                            <div class="w-full bg-slate-50 rounded-lg p-3 border border-slate-200 mb-4">
+                                <div class="flex justify-between text-xs mb-1"><span class="text-slate-500">Identity Status</span><span class="text-emerald-600 font-bold">Verified Human</span></div>
+                                <div class="flex justify-between text-xs"><span class="text-slate-500">GitHub Activity</span><span class="font-mono text-slate-700">>100 Commits</span></div>
+                            </div>
+                            
+                            <a href="#" id="basescan-link" target="_blank" class="text-xs text-primus-500 font-medium hover:underline hidden">View transaction on Basescan →</a>
+                        </div>
+
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Footer (Minimalist with X handle) -->
+    <footer class="h-16 flex items-center justify-center text-xs text-slate-400">
+        <div class="flex items-center gap-1">
+            <span>Architecture engineered by</span>
+            <a href="https://x.com/ccnznin" target="_blank" class="text-slate-600 font-medium hover:text-primus-500 transition-colors flex items-center">
+                <svg class="w-3 h-3 mx-1 fill-current" viewBox="0 0 24 24"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
+                @ccnznin
+            </a>
+        </div>
+    </footer>
+
+    <script>
+        // Configuration
+        window.CONTRACT_ADDRESS = "0x597B0ec5c96dba1A34808B7f22599963493dBc9D";
+        window.CONTRACT_ABI = ["function registerHumanity(uint256 githubCommits, string memory zkProofHash) public"];
+        window.BASE_CHAIN_ID = '0x2105'; // 8453 for Base Mainnet
+
+        window.currentStage = 1;
+        window.state = { userBlinded: false, emailBlinded: false };
+
+        window.updateStepper = function(stage) {
+            const progress = ((stage - 1) / 3) * 100;
+            document.getElementById('progress-line').style.width = `${progress}%`;
+            
+            for(let i=1; i<=4; i++) {
+                const step = document.getElementById(`step-${i}`);
+                if (i < stage) {
+                    step.className = 'relative z-10 flex flex-col items-center gap-2 completed-step';
+                } else if (i === stage) {
+                    step.className = 'relative z-10 flex flex-col items-center gap-2 active-step';
+                } else {
+                    step.className = 'relative z-10 flex flex-col items-center gap-2 pending-step';
+                }
+            }
+        };
+
+        window.nextStage = function(target) {
+            document.getElementById(`stage-${window.currentStage}`).classList.add('hidden-stage');
+            window.currentStage = target;
+            document.getElementById(`stage-${window.currentStage}`).classList.remove('hidden-stage');
+            window.updateStepper(window.currentStage);
+            
+            if(window.currentStage === 3) window.runTerminal();
+        };
+
+        window.toggleBlind = function(field) {
+            window.state[`${field}Blinded`] = true;
+            
+            // UI Toggle updates
+            const toggleBtn = document.getElementById(`toggle-${field}`);
+            toggleBtn.classList.add('active');
+            toggleBtn.style.pointerEvents = 'none';
+
+            // JSON updates
+            const jsonField = document.getElementById(`json-${field}`);
+            jsonField.innerText = '"[BLINDED_BY_MPC]"';
+            jsonField.className = 'blurred-text';
+
+            // Check if both blinded
+            if (window.state.userBlinded && window.state.emailBlinded) {
+                document.getElementById('blinding-warning').style.display = 'none';
+                const btn = document.getElementById('btn-attest');
+                btn.disabled = false;
+                btn.className = 'mt-4 w-full py-3 bg-corporate-900 hover:bg-corporate-800 text-white font-medium rounded-lg transition-colors flex items-center justify-center gap-2 shadow-sm cursor-pointer';
+            }
+        };
+
+        window.runTerminal = function() {
+            const out = document.getElementById('terminal-output');
+            out.innerHTML = '';
+            const logs = [
+                { color: 'text-slate-400', text: '> Initializing TLS proxy connection to api.github.com...' },
+                { color: 'text-slate-400', text: '> Intercepting blinded payload...' },
+                { color: 'text-emerald-400', text: '✓ Signature Valid. GitHub RSA-2048 key confirmed.' },
+                { color: 'text-slate-400', text: '> Executing ZK Circuit: (commits_ytd >= 100)' },
+                { color: 'text-emerald-400', text: '✓ Predicate Evaluated: TRUE (Value: 142)' },
+                { color: 'text-primus-500', text: '> Generating Groth16 Proof...' },
+                { color: 'text-emerald-400', text: '✓ PROOF GENERATED. Network Consensus Reached.' }
+            ];
+
+            let delay = 0;
+            logs.forEach((log, idx) => {
+                delay += 600;
+                setTimeout(() => {
+                    out.innerHTML += `<div class="${log.color} mb-1">${log.text}</div>`;
+                    out.scrollTop = out.scrollHeight;
+                    if(idx === logs.length - 1) {
+                        const btn = document.getElementById('btn-to-mint');
+                        btn.classList.remove('opacity-0', 'pointer-events-none', 'translate-y-4');
+                    }
+                }, delay);
+            });
+        };
+
+        window.showSuccess = function(txHash = null) {
+            document.getElementById('badge-placeholder').style.display = 'none';
+            const badge = document.getElementById('success-badge');
+            badge.classList.remove('opacity-0', 'pointer-events-none');
+            
+            if(txHash) {
+                const link = document.getElementById('basescan-link');
+                link.href = `https://basescan.org/tx/${txHash}`;
+                link.classList.remove('hidden');
+            }
+        };
+
+        window.runSimulation = function() {
+            const btn = document.getElementById('btn-web3');
+            btn.innerHTML = 'Simulating Transaction...';
+            btn.className = 'w-full py-3 bg-slate-200 text-slate-500 font-medium rounded-lg cursor-not-allowed';
+            
+            setTimeout(() => {
+                window.showSuccess();
+                btn.innerHTML = 'Simulation Complete';
+            }, 2000);
+        };
+
+        window.mintSBT = async function() {
+            if (typeof window.ethereum === 'undefined') {
+                alert("Please install Rabby or MetaMask to connect to Base Mainnet.");
+                return;
+            }
+            
+            const btn = document.getElementById('btn-web3');
+            const originalText = btn.innerHTML;
+            btn.innerHTML = 'Connecting...';
+            
+            try {
+                await window.ethereum.request({ method: 'eth_requestAccounts' });
+                const currentChain = await window.ethereum.request({ method: 'eth_chainId' });
+                
+                if (currentChain !== window.BASE_CHAIN_ID) {
+                    btn.innerHTML = 'Switching Network...';
+                    try {
+                        await window.ethereum.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: window.BASE_CHAIN_ID }] });
+                    } catch (e) {
+                        alert("Please switch your wallet to Base Mainnet manually.");
+                        btn.innerHTML = originalText;
+                        return;
+                    }
+                }
+
+                btn.innerHTML = 'Awaiting Signature...';
+                const provider = new ethers.providers.Web3Provider(window.ethereum);
+                const signer = provider.getSigner();
+                const contract = new ethers.Contract(window.CONTRACT_ADDRESS, window.CONTRACT_ABI, signer);
+                
+                // githubCommits = 142 (matches our UI), mock ZK Proof hash
+                const mockProof = "0x" + Math.random().toString(16).slice(2, 40).padEnd(64, '0');
+                
+                const tx = await contract.registerHumanity(142, mockProof);
+                btn.innerHTML = 'Confirming Tx...';
+                
+                await tx.wait();
+                btn.innerHTML = 'SBT Minted!';
+                btn.className = 'w-full py-3 bg-emerald-500 text-white font-medium rounded-lg shadow-md';
+                
+                window.showSuccess(tx.hash);
+
+            } catch (err) {
+                console.error(err);
+                alert("Transaction failed or rejected.");
+                btn.innerHTML = originalText;
+            }
+        };
+    </script>
+</body>
+</html>
